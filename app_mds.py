@@ -15,7 +15,8 @@ import plotly.graph_objects as go
 from scipy.io import savemat
 import streamlit as st
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'rs-software')
+                if 'rs-software' not in os.getcwd() else '.')
 
 from src.rs_py.utils.util import load_choices
 from src.rs_py.utils.config import CONFIG
@@ -67,7 +68,7 @@ st.sidebar.markdown("---")
 
 # --- settings ---
 st.sidebar.subheader("Settings")
-dim = st.sidebar.slider("Dimensions", 1, 5, 2)
+dim = st.sidebar.slider("Dimensions", 1, 10, 2)
 max_iterations = st.sidebar.slider("Max iterations", 100, 5000, 500, step=100)
 print_every = st.sidebar.slider("Print LL every N iterations (0 = off)", 0, 500, 0, step=50)
 

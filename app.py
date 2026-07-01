@@ -28,7 +28,15 @@ import src.rs_py.model.fit_geometric_models as rs
 # ---------------------------------------------------------------------------
 
 def load_mat(path):
-    responses, repeats, metadata, stim_list = load_choices(path)
+    try:
+        responses, repeats, metadata, stim_list = load_choices(path)
+    except (KeyError, TypeError) as e:
+        st.error(
+            "Could not load this file. Make sure you are uploading a **choices** file "
+            "(e.g. `bgca3pt_choices_SN_sess01_10.mat`), not a coordinates file. "
+            f"Details: {e}"
+        )
+        st.stop()
     return responses, repeats, stim_list
 
 
@@ -170,7 +178,7 @@ st.sidebar.markdown("---")
 
 # --- settings ---
 st.sidebar.subheader("Settings")
-dim = st.sidebar.slider("Dimensions", 1, 5, 2)
+dim = st.sidebar.slider("Dimensions", 1, 10, 2)
 n_surrogates = st.sidebar.slider("Number of surrogates (0 = prelim)", 0, 200, 30)
 max_iterations = st.sidebar.slider("Max iterations", 100, 5000, 500, step=100)
 print_every = st.sidebar.slider("Print convergence table every N iters (0 = off)", 0, 500, 0, step=50)
