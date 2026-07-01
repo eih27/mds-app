@@ -15,7 +15,8 @@ import plotly.graph_objects as go
 from scipy.linalg import orthogonal_procrustes
 import streamlit as st
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'rs-software')
+                if 'rs-software' not in os.getcwd() else '.')
 
 from src.rs_py.utils.util import load_choices
 from src.rs_py.utils.config import CONFIG
@@ -298,58 +299,50 @@ if n_surrogates == 0:
 
 # --- surrogates ---
 st.markdown("#### Surrogate runs")
-surrogate_bar = st.progress(0, text="Starting surrogates...")
-ll_placeholder = st.empty()
+
+import multiprocessing as mp
 
 observations = pool_observations(resp1, rep1, resp2, rep2)
-surrogate_disparities = []
-surrogate_lls = []
 
+def _run_one_surrogate(args):
+    seed, s_resp1, s_rep1, s_resp2, s_rep2, stims1, stims2, dim, max_iterations = args
+    coords1, ll1, _ = run_mds(s_resp1, s_rep1, stims1, dim, max_iterations)
+    coords2, ll2, _ = run_mds(s_resp2, s_rep2, stims2, dim, max_iterations)
+    disp = compute_disparity(coords1, coords2, stims1, stims2)
+    ll_a = -ll1 / sum(s_rep1.values())
+    ll_b = -ll2 / sum(s_rep2.values())
+    return disp, ll_a, ll_b
+
+# build all surrogate pairs first
+jobs = []
 for seed in range(n_surrogates):
     np.random.seed(seed)
-
     if resample_method == 'without_replacement_paired':
-        s_resp1, s_rep1 = resample_dataset(observations, resp1, rep1, resample_method)
-        # leftover goes to dataset 2 — rebuild pool and use leftovers
         pool_tmp = {}
         for key, outcome in observations:
-            if key not in pool_tmp:
-                pool_tmp[key] = []
-            pool_tmp[key].append(outcome)
-        used = {}
-        for key in resp1:
-            avail = pool_tmp.get(key, [])
-            n = rep1[key]
-            if len(avail) >= n:
-                idx = set(np.random.choice(len(avail), size=n, replace=False))
-                used[key] = [avail[i] for i in idx]
-                pool_tmp[key] = [avail[i] for i in range(len(avail)) if i not in idx]
+            pool_tmp.setdefault(key, []).append(outcome)
+        s_resp1, s_rep1 = resample_dataset(observations, resp1, rep1, resample_method)
         s_resp2, s_rep2 = resample_paired_b(resp2, rep2, pool_tmp)
     else:
         s_resp1, s_rep1 = resample_dataset(observations, resp1, rep1, resample_method)
         s_resp2, s_rep2 = resample_dataset(observations, resp2, rep2, resample_method)
+    jobs.append((seed, s_resp1, s_rep1, s_resp2, s_rep2, stims1, stims2, dim, max_iterations))
 
-    coords1, ll1, _ = run_mds(s_resp1, s_rep1, stims1, dim, max_iterations)
-    coords2, ll2, _ = run_mds(s_resp2, s_rep2, stims2, dim, max_iterations)
+with st.spinner(f"Running {n_surrogates} surrogates in parallel..."):
+    with mp.Pool(processes=mp.cpu_count()) as pool:
+        results = pool.map(_run_one_surrogate, jobs)
 
-    disp = compute_disparity(coords1, coords2, stims1, stims2)
-    surrogate_disparities.append(disp)
-    surrogate_lls.append((-ll1 / sum(s_rep1.values()), -ll2 / sum(s_rep2.values())))
+surrogate_disparities = np.array([r[0] for r in results])
+surrogate_lls = [(r[1], r[2]) for r in results]
 
-    pct = int((seed + 1) / n_surrogates * 100)
-    surrogate_bar.progress(pct, text=f"Surrogate {seed + 1} / {n_surrogates} — disparity: {disp:.4f}")
-
-    # live LL table (last 10)
-    with ll_placeholder.container():
-        st.caption("Surrogate LLs (most recent)")
-        rows = surrogate_lls[-10:]
-        idxs = list(range(max(0, seed - 8), seed + 1))
-        tbl = {"Surrogate": [i + 1 for i in idxs],
-               f"LL ({name1})": [f"{r[0]:.4f}" for r in rows],
-               f"LL ({name2})": [f"{r[1]:.4f}" for r in rows]}
-        st.dataframe(tbl, use_container_width=True, hide_index=True)
-
-surrogate_disparities = np.array(surrogate_disparities)
+# LL table
+import pandas as pd
+tbl = {
+    "Surrogate": list(range(1, n_surrogates + 1)),
+    f"LL ({name1})": [f"{r[0]:.4f}" for r in surrogate_lls],
+    f"LL ({name2})": [f"{r[1]:.4f}" for r in surrogate_lls],
+}
+st.dataframe(pd.DataFrame(tbl), use_container_width=True, hide_index=True)
 p_value = float(np.mean(surrogate_disparities >= real_disparity))
 
 # --- results ---
