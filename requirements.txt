@@ -4,3 +4,4 @@ matplotlib
 plotly
 streamlit
 pandas
+scikit-learn
