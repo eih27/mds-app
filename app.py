@@ -336,9 +336,17 @@ for seed in range(n_surrogates):
         s_resp2, s_rep2 = resample_dataset(observations, resp2, rep2, resample_method)
     jobs.append((seed, s_resp1, s_rep1, s_resp2, s_rep2, stims1, stims2, dim, max_iterations))
 
-with st.spinner(f"Running {n_surrogates} surrogates in parallel..."):
-    with mp.Pool(processes=mp.cpu_count()) as pool:
-        results = pool.map(_run_one_surrogate, jobs)
+try:
+    with st.spinner(f"Running {n_surrogates} surrogates in parallel..."):
+        with mp.Pool(processes=mp.cpu_count()) as pool:
+            results = pool.map(_run_one_surrogate, jobs)
+except Exception:
+    st.warning("Parallel processing unavailable — running sequentially.")
+    results = []
+    bar = st.progress(0)
+    for i, job in enumerate(jobs):
+        results.append(_run_one_surrogate(job))
+        bar.progress((i + 1) / len(jobs))
 
 surrogate_disparities = np.array([r[0] for r in results])
 surrogate_lls = [(r[1], r[2]) for r in results]
